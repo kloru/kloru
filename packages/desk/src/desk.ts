@@ -305,6 +305,8 @@ export interface DeskOptions {
   ownerWords?: (phone: string) => string | undefined;
   /** A caller's name, by phone, for what the owner is told. */
   nameOf?: (phone: string) => string | undefined;
+  /** The phones of everyone a name could mean (the owner, then contacts), for a message one person sends another. */
+  phonesOf?: (name: string) => string[];
   /** The owner's words about a family member → who they are and what they may do (a decision model). */
   setMember?: (words: string) => Promise<MemberPlan>;
   /** Saves a membership the owner said yes to: the contact, their grants, and the owner's words. */
@@ -521,6 +523,7 @@ export class Desk {
   private readonly setMemberModel: ((words: string) => Promise<MemberPlan>) | undefined;
   private readonly applyMember: ((plan: MemberPlan) => void) | undefined;
   private readonly nameOf: (phone: string) => string | undefined;
+  private readonly phonesOf: (name: string) => string[];
   private readonly artifactBaseUrl: string;
   private setup: (() => string | undefined) | undefined;
   private readonly checkDraft: DeskOptions["checkDraft"];
@@ -582,6 +585,7 @@ export class Desk {
     this.setMemberModel = o.setMember;
     this.applyMember = o.applyMember;
     this.nameOf = o.nameOf ?? (() => undefined);
+    this.phonesOf = o.phonesOf ?? (() => []);
     this.checkDraft = o.checkDraft;
     this.decideMessage = o.decideMessage;
     this.artifactBaseUrl = o.artifactBaseUrl ?? "https://kloru.com/a/";
@@ -1910,6 +1914,31 @@ export class Desk {
       return ok("Kept: it goes to them once the app has been checked. Don't send it another way; carry on.");
     }
     return ok(await this.passOn(issue, body, channel, subject, items.value));
+  }
+
+  /**
+   * "Tell Cleo dinner is at six": a worker's message from the person who asked to someone else in the
+   * family, by name. It goes into that person's outbox like every message to them. Only the family
+   * sends, and only the family is reached.
+   */
+  async messagePerson(issueId: number, name: string, text: string, channel?: NoticeChannel): Promise<Result<string>> {
+    const issue = this.repo.issue(issueId);
+    if (!issue) return err(`no issue ${issueId}`);
+    if (!this.notify) return err("Kloru can't text or email from here yet. Tell them plainly.");
+    if (!this.isFamily(issue.filedBy.phone)) return err("Only the family can have Kloru pass a message on. Tell them plainly; don't send it another way.");
+    const body = text.trim();
+    if (!body) return err("nothing to send");
+    const known = [...new Map(this.phonesOf(name).map((p) => [normPhone(p), p])).values()];
+    const family = known.filter((p) => this.isFamily(p));
+    if (family.length > 1) return err(`"${name}" could be ${family.map((p) => this.nameOf(p) ?? p).join(" or ")}. Ask which one they mean; don't guess.`);
+    const to = family[0];
+    if (!to) return err(`Kloru can't message ${name.trim()}: ${known.length ? "they aren't" : "nobody by that name is"} in the family, and it only passes messages between family members. Tell them that plainly; don't try an app or another way.`);
+    if (samePhone(to, issue.filedBy.phone)) return err("That's the person who asked: use send_to_caller.");
+    const who = this.nameOf(to) ?? name.trim();
+    const item = await this.outbox.submit({ phone: to, text: body, why: "relay", from: { agent: "worker", issue: issue.id, call: issue.filedBy.call }, drafted: true, subject: `Kloru: from ${this.nameOf(issue.filedBy.phone) ?? "your family"}`, ...(channel ? { channel } : {}) });
+    if (item.state === "sent") return ok(`Sent to ${who}.`);
+    if (item.state === "dropped") return ok(`Not sent: ${who} already has this. Don't send it another way.`);
+    return ok(`It's in ${who}'s outbox and will reach them at a good time for them. Don't send it another way; carry on.`);
   }
 
   /** The app this issue changed hasn't been checked yet: its messages wait, so a link never arrives before the app works. */

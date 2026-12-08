@@ -57,6 +57,8 @@ interface Setup {
   root?: string;
   checkDraft?: DeskOptions["checkDraft"];
   now?: () => Date;
+  /** Who's in the family besides the owner, by phone. */
+  family?: Record<string, string>;
 }
 
 function setup(o: Setup = {}) {
@@ -81,6 +83,13 @@ function setup(o: Setup = {}) {
     ...(o.decideAction ? { decideAction: o.decideAction } : {}),
     ...(o.media ? { media: o.media } : {}),
     ...(o.now ? { now: o.now } : {}),
+    ...(o.family
+      ? {
+          isMember: (phone: string) => phone in o.family!,
+          nameOf: (phone: string) => (phone === EZRA ? "Ezra" : o.family![phone]),
+          phonesOf: (name: string) => Object.entries({ [EZRA]: "Ezra", ...o.family }).filter(([, n]) => n.toLowerCase().split(" ")[0] === name.trim().toLowerCase().split(" ")[0] || n.toLowerCase() === name.trim().toLowerCase()).map(([phone]) => phone),
+        }
+      : {}),
     ownerPhone: EZRA,
   });
   return { host, pm, desk, sent, checks, passes };
@@ -726,5 +735,80 @@ describe("reminders: words known now, sent at a time they chose (#42)", () => {
     expect(JSON.stringify(listed)).toContain(set.value.id);
     await tool("outbox_cancel").spec.execute({ id: set.value.id } as never, ctx);
     expect(desk.outbox.list(EZRA)).toEqual([]);
+  });
+});
+
+describe("send_to_person passes a family member's message to another, through that person's outbox", () => {
+  const DANA = "+14155550192";
+  async function asks(desk: Desk, phone: string, request: string) {
+    const { call } = desk.startCall({ callSid: `CA${phone}`, phone, channel: "voice" });
+    desk.addTurn(call.id, { role: "caller", text: request });
+    const issue = desk.fileIssue(call.id, request);
+    await settle(20);
+    return issue;
+  }
+
+  it("goes to the person named, not the one who asked, with one ledger entry on the request", async () => {
+    const { desk, sent, passes } = setup({ family: { [CLEO]: "Cleo" } });
+    const issue = await asks(desk, CLEO, "Tell Ezra dinner is at six");
+    const r = await desk.messagePerson(issue.id, "Ezra", "Cleo says: dinner is at six.");
+    expect(r).toEqual({ ok: true, value: "Sent to Ezra." });
+    expect(sent.map((n) => [n.phone, n.text])).toEqual([[EZRA, "Cleo says: dinner is at six."]]);
+    expect(passes[0]!.item).toMatchObject({ phone: EZRA, why: "relay", from: { agent: "worker", issue: issue.id } });
+    expect(passes[0]!.person.name).toBe("Ezra");
+    const entries = desk.repo.ledger(issue.id).filter((e) => e.slug === "MESSAGE");
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ ok: true, decision: "send", tool: "outbox", phone: EZRA, args: { to: EZRA, text: "Cleo says: dinner is at six.", why: "relay", from: "worker" } });
+  });
+
+  it("kept for a better time for them: the worker hears it will reach them and not to send it another way", async () => {
+    const { desk, sent } = setup({ family: { [CLEO]: "Cleo" }, pass: () => "organizer" });
+    const issue = await asks(desk, EZRA, "Tell Cleo I'm running late");
+    const r = await desk.messagePerson(issue.id, "cleo", "Ezra says: running late.");
+    expect(r.ok && r.value).toMatch(/Cleo's outbox.*Don't send it another way/);
+    expect(sent).toEqual([]);
+    expect(desk.outbox.list(CLEO).map((i) => i.text)).toEqual(["Ezra says: running late."]);
+  });
+
+  it("someone who isn't in the family is not reached, and the worker is told to say so plainly", async () => {
+    const { desk, sent } = setup({ family: { [CLEO]: "Cleo" } });
+    const issue = await asks(desk, EZRA, "Tell Morgan hi");
+    const r = await desk.messagePerson(issue.id, "Morgan", "Ezra says hi.");
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/Morgan.*family.*plainly/s) });
+    expect(sent).toEqual([]);
+  });
+
+  it("a name two people share is asked about, never guessed", async () => {
+    const { desk, sent } = setup({ family: { [CLEO]: "Cleo Park", [DANA]: "Cleo Reyes" } });
+    const issue = await asks(desk, EZRA, "Tell Cleo hi");
+    const r = await desk.messagePerson(issue.id, "Cleo", "Ezra says hi.");
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/Cleo Park.*Cleo Reyes/s) });
+    expect(sent).toEqual([]);
+  });
+
+  it("only the family may pass a message on", async () => {
+    const { desk, sent } = setup({ family: { [CLEO]: "Cleo" } });
+    const issue = await asks(desk, DANA, "Tell Ezra to call me");
+    const r = await desk.messagePerson(issue.id, "Ezra", "Dana says: call me.");
+    expect(r.ok).toBe(false);
+    expect(sent).toEqual([]);
+  });
+
+  it("naming the person who asked points the worker at send_to_caller", async () => {
+    const { desk, sent } = setup({ family: { [CLEO]: "Cleo" } });
+    const issue = await asks(desk, CLEO, "Text me the link");
+    const r = await desk.messagePerson(issue.id, "Cleo", "Here it is.");
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/send_to_caller/) });
+    expect(sent).toEqual([]);
+  });
+
+  it("the worker's tool sends it, and 'text' is iMessage", async () => {
+    const { workerTools } = await import("../src/worker-tools.js");
+    const { desk, sent } = setup({ family: { [CLEO]: "Cleo" } });
+    const issue = await asks(desk, CLEO, "Tell Ezra he's the best");
+    const tool = workerTools(desk).find((t) => t.spec.name === "send_to_person")!;
+    const out = await tool.spec.execute({ name: "Ezra", text: "Cleo says: you're the best.", channel: "text" } as never, { conversationKey: `desk:issue:${issue.id}:ops` } as never);
+    expect(JSON.stringify(out)).toContain("Sent to Ezra");
+    expect(sent.map((n) => [n.phone, n.channel])).toEqual([[EZRA, "imessage"]]);
   });
 });

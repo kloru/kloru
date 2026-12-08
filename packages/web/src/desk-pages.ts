@@ -266,7 +266,7 @@ interface ScheduleRow {
   phone?: string;
 }
 
-const OUTBOX_WHY: Record<OutboxItem["why"], string> = { reply: "reply", result: "result", report: "report", question: "question", reminder: "reminder" };
+const OUTBOX_WHY: Record<OutboxItem["why"], string> = { reply: "reply", result: "result", report: "report", question: "question", reminder: "reminder", relay: "from family" };
 
 function outboxRow(i: OutboxItem, who?: string): string {
   const state =

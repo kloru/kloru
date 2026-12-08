@@ -55,6 +55,23 @@ export function workerTools(desk: Desk): RegisteredTool[] {
       },
     }),
     defineTool({
+      name: "send_to_person",
+      label: "Pass a message to someone else in the family",
+      description:
+        "Send someone else in the family a message from the person who asked (\"tell Cleo dinner is at six\"). Name them; say who it's from (\"Ezra says: …\"), since it arrives from Kloru. It goes into their outbox, which sends it now or keeps it for a better time; you're told which. This is the only way to message another person: if it says it can't, tell the person who asked.",
+      parameters: Type.Object({
+        name: Type.String({ description: "who it's for, as the family calls them, e.g. 'Cleo'" }),
+        text: Type.String({ description: "the message, short, starting with who it's from" }),
+        channel: Type.Optional(Type.Union([Type.Literal("text"), Type.Literal("imessage"), Type.Literal("email")])),
+      }),
+      meta: { capabilities: [], group: "files" as const },
+      execute: async ({ name, text, channel }, ctx) => {
+        const issue = Number(/^desk:issue:(\d+):/.exec(ctx?.conversationKey ?? "")?.[1] ?? NaN);
+        const r = await desk.messagePerson(issue, name, text, channel === "text" ? "imessage" : channel);
+        return r.ok ? textResult(r.value) : { content: [{ type: "text" as const, text: r.error }], isError: true };
+      },
+    }),
+    defineTool({
       name: "remind",
       label: "Remind the person who asked, once, at a time",
       description:

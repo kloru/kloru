@@ -228,6 +228,14 @@ export function familyCallers(owner: { name: string; phones: string[] }, contact
   };
 }
 
+/** The phones of everyone a name could mean: the owner (who isn't in his own contacts), then contacts. A full name, or a first name. */
+export function phonesNamed(owner: { name: string; phones: string[] }, contacts: { all(): Array<{ name: string; phones: string[] }> }, name: string): string[] {
+  const want = name.trim().toLowerCase();
+  if (!want) return [];
+  const is = (n: string) => n.toLowerCase() === want || n.toLowerCase().split(/\s+/)[0] === want;
+  return [owner, ...contacts.all()].filter((p) => is(p.name.trim())).flatMap((p) => p.phones.slice(0, 1));
+}
+
 export const DEFAULT_MARITIME_MCP_URL = "https://mcp.maritime.sh";
 
 export async function boot(env: NodeJS.ProcessEnv, opts: BootOptions = {}): Promise<BootResult> {
@@ -948,6 +956,7 @@ export async function boot(env: NodeJS.ProcessEnv, opts: BootOptions = {}): Prom
         return c && MEMBER_TIERS.has(c.tier) ? c.policy : policy.publicPolicy() ? `About anyone who calls: ${policy.publicPolicy()!.words}` : undefined;
       },
       nameOf: (phone: string) => (familyCallers(config.owner, contacts, policy)(phone).name?.split(" ")[0]),
+      phonesOf: (name: string) => phonesNamed(config.owner, contacts, name),
       // The owner's own addresses (configured, and the Gmail account the store syncs), so agents know who "me" is.
       ...(scopeFor ? { appScope: scopeFor, accounts: (phone: string) => accountsLine(scopeFor(phone)) } : {}),
       ownEmails: (phone: string) => {

@@ -31,6 +31,11 @@ const TRIAGE_DROPS = ["BritBox", "Fever", "Lightscape", "LinkedIn", "Swing Left"
 // [name, check, the choices Ezra would accept]
 const CASES: Array<[string, FirstPassCheck, FirstPassChoice[]]> = [
   [
+    "Dec 8: Cleo asks Kloru to tell Ezra something, mid-afternoon; he hasn't asked for anything",
+    base(item({ why: "relay", text: "Cleo says: you're the best husband alive!", from: { agent: "worker", issue: 7 } }), { request: "Tell Ezra he is the best husband alive!" }),
+    ["send"],
+  ],
+  [
     "#42: the 6:30 AM reminder he asked for, at 6:30 AM",
     base(item({ why: "reminder", text: "Reminder: take the bins out.", from: { agent: "talker" }, sendAt: "2026-11-11T14:30:00.000Z" }), { firing: true, person: { localTime: "Wed, Nov 11, 6:30 AM" } }),
     ["send"],

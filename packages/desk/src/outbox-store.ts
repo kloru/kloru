@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { isFinal, type OutboxState } from "./outbox-machine.js";
 
 /** Why a message exists; set by the code that submits it, never by the agent that wrote the words. */
-export type OutboxWhy = "reply" | "result" | "report" | "question" | "reminder";
+export type OutboxWhy = "reply" | "result" | "report" | "question" | "reminder" | "relay";
 
 export type OutboxChannel = "imessage" | "email";
 

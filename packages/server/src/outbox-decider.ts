@@ -21,6 +21,7 @@ const WHY: Record<OutboxItem["why"], string> = {
   report: "a report from an automation or from Kloru's own work; nobody asked for it by hand just now",
   question: "a question the work waits on (it can't go on without their answer)",
   reminder: "a reminder they asked for, at the time they chose",
+  relay: "a message someone else in the family asked Kloru to pass on to them; they haven't seen it",
 };
 const WRITER: Record<OutboxItem["from"]["agent"], string> = {
   talker: "Kloru, in its conversation with them",

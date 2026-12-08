@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ContactStore, PolicyEngine, StateDir, defaultPolicy } from "@kloru/core";
 import { describe, expect, it } from "vitest";
-import { appsUserFor, familyCallers, familyMembers, saveMember, standingOf } from "../src/boot.js";
+import { appsUserFor, familyCallers, familyMembers, phonesNamed, saveMember, standingOf } from "../src/boot.js";
 import { DELEGABLE } from "../src/member-policy.js";
 
 const CLEO = "+14155550191";
@@ -117,5 +117,23 @@ describe("whose apps Kloru uses", () => {
     expect(appsUserFor({ agent: { handle: "ezra-kloru" } } as never, { handle: "kloru-vegas" })).toBe("ezra-kloru");
     expect(appsUserFor({ agent: {} } as never, { handle: "kloru-vegas" })).toBe("kloru-vegas");
     expect(appsUserFor({ agent: {} } as never, undefined)).toBeUndefined();
+  });
+});
+
+describe("phonesNamed: who a name could mean, for a message one person sends another", () => {
+  const owner = { name: "Ezra Stone", phones: ["+14155550190"] };
+  const people = { all: () => [{ name: "Cleo Park", phones: ["+14155550191"] }, { name: "Cleo Reyes", phones: ["+14155550192"] }, { name: "Morgan", phones: [] }] };
+
+  it("finds the owner by first name, in any case: he isn't in his own contacts", () => {
+    expect(phonesNamed(owner, people, " ezra ")).toEqual(["+14155550190"]);
+  });
+  it("a full name picks one person; a shared first name gives each", () => {
+    expect(phonesNamed(owner, people, "Cleo Reyes")).toEqual(["+14155550192"]);
+    expect(phonesNamed(owner, people, "Cleo")).toEqual(["+14155550191", "+14155550192"]);
+  });
+  it("nobody by that name, or nobody with a phone: none", () => {
+    expect(phonesNamed(owner, people, "Dana")).toEqual([]);
+    expect(phonesNamed(owner, people, "Morgan")).toEqual([]);
+    expect(phonesNamed(owner, people, "")).toEqual([]);
   });
 });
